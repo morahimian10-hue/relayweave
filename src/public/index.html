@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RelayWeave — Local LLM Routing Gateway</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">RW</div>
+          <div>
+            <h1 id="brandTitle">RelayWeave</h1>
+            <p class="subtitle" data-i18n="tagline">Local-first multi-provider LLM router</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="pill pill-live" id="healthPill" data-i18n="checking">Checking…</span>
+          <button class="btn btn-ghost" id="resetCircuitsBtn" data-i18n="resetCircuits">Reset Circuits</button>
+          <button class="btn btn-ghost" id="refreshBtn" data-i18n="refresh">Refresh</button>
+          <button class="btn btn-secondary" id="langToggleBtn" aria-label="Switch language">فارسی</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="overview" role="tab" data-i18n="tabOverview">Overview</button>
+        <button class="tab" data-tab="providers" role="tab" data-i18n="tabProviders">Providers &amp; Vault</button>
+        <button class="tab" data-tab="settings" role="tab" data-i18n="tabSettings">Keys &amp; Routing</button>
+        <button class="tab" data-tab="logs" role="tab" data-i18n="tabLogs">Request Logs</button>
+      </nav>
+
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- OVERVIEW -->
+      <section class="panel active" id="panel-overview">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <span class="kpi-label" data-i18n="kpiRequests">Total Requests</span>
+            <strong class="kpi-value" id="kpiRequests">0</strong>
+            <span class="kpi-meta" id="kpiTokens">0 tokens</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label" data-i18n="kpiSuccessRate">Success Rate</span>
+            <strong class="kpi-value" id="kpiSuccessRate">100%</strong>
+            <span class="kpi-meta" id="kpiErrors">0 errors</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label" data-i18n="kpiAvgLatency">Avg Latency</span>
+            <strong class="kpi-value" id="kpiAvgLatency">0 ms</strong>
+            <span class="kpi-meta" id="kpiStrategy">auto:fallback</span>
+          </div>
+          <div class="card kpi-card">
+            <span class="kpi-label" data-i18n="kpiProviders">Active Providers</span>
+            <strong class="kpi-value" id="kpiProviders">0</strong>
+            <span class="kpi-meta" id="kpiOpenCircuits">0 open circuits</span>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="latencyChartTitle">Recent Request Latency</h2>
+              <span class="muted" id="chartCaption">—</span>
+            </div>
+            <div class="chart-wrap">
+              <svg id="latencyChart" viewBox="0 0 640 180" preserveAspectRatio="none" aria-label="Latency chart"></svg>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="playgroundTitle">Routing Playground</h2>
+              <span class="badge" data-i18n="localOnly">Local Gateway</span>
+            </div>
+            <form id="playgroundForm" class="stack">
+              <div class="field-row">
+                <label class="field">
+                  <span data-i18n="labelStrategy">Route / Model</span>
+                  <select id="playModel">
+                    <option value="auto">auto</option>
+                    <option value="auto:fallback">auto:fallback</option>
+                    <option value="auto:latency">auto:latency</option>
+                    <option value="auto:round-robin">auto:round-robin</option>
+                    <option value="auto:cost">auto:cost</option>
+                    <option value="auto:quality">auto:quality</option>
+                    <option value="fusion">fusion</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field">
+                <span data-i18n="labelPrompt">Prompt</span>
+                <textarea id="playPrompt" rows="3" placeholder="Test automatic failover, latency routing, or fusion mode…"></textarea>
+              </label>
+              <div class="actions-row">
+                <button type="submit" class="btn btn-primary" id="playSendBtn" data-i18n="sendRequest">Send Test Request</button>
+              </div>
+              <div id="playOutput" class="code-output hidden"></div>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 data-i18n="quickStartTitle">Unified Endpoints</h2>
+          </div>
+          <div class="endpoint-grid">
+            <div class="endpoint-item">
+              <span class="badge">OpenAI</span>
+              <code>POST /v1/chat/completions</code>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge">Anthropic</span>
+              <code>POST /v1/messages</code>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge">Ollama</span>
+              <code>POST /api/chat</code>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge">Prometheus</span>
+              <code>GET /metrics</code>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROVIDERS -->
+      <section class="panel" id="panel-providers">
+        <div class="card">
+          <div class="card-header">
+            <h2 data-i18n="addProviderTitle">Add Provider Route</h2>
+            <span class="muted" data-i18n="vaultHint">API keys are encrypted at rest with AES-256-GCM</span>
+          </div>
+          <form id="providerForm" class="form-grid">
+            <label class="field">
+              <span data-i18n="labelPreset">Preset</span>
+              <select id="provPreset"></select>
+            </label>
+            <label class="field">
+              <span data-i18n="labelName">Display Name</span>
+              <input id="provName" type="text" required placeholder="My Groq Route" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelAdapter">Adapter</span>
+              <select id="provAdapter">
+                <option value="openai-compatible">openai-compatible</option>
+                <option value="anthropic">anthropic</option>
+                <option value="gemini">gemini</option>
+                <option value="ollama">ollama</option>
+                <option value="mock">mock</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="labelBaseUrl">Base URL</span>
+              <input id="provBaseUrl" type="text" required placeholder="https://api.groq.com/openai/v1" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelModels">Models (comma-separated)</span>
+              <input id="provModels" type="text" required placeholder="llama-3.3-70b-versatile" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelApiKey">API Key (optional for local/mock)</span>
+              <input id="provApiKey" type="password" autocomplete="off" placeholder="sk-..." />
+            </label>
+            <label class="field">
+              <span data-i18n="labelPriority">Priority (lower first)</span>
+              <input id="provPriority" type="number" value="50" min="1" max="999" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelQuality">Quality Score (0–100)</span>
+              <input id="provQuality" type="number" value="80" min="0" max="100" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelCost">Cost per 1M tokens ($)</span>
+              <input id="provCost" type="number" step="0.01" value="0" min="0" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelDailyCap">Daily Request Limit (0=∞)</span>
+              <input id="provDailyCap" type="number" value="0" min="0" />
+            </label>
+            <label class="field">
+              <span data-i18n="labelMockBehavior">Mock Behavior</span>
+              <select id="provMock">
+                <option value="ok-fast">ok-fast</option>
+                <option value="ok-smart">ok-smart</option>
+                <option value="rate-limit">rate-limit (429)</option>
+                <option value="error-500">error-500</option>
+                <option value="slow">slow</option>
+              </select>
+            </label>
+            <div class="field align-end">
+              <button type="submit" class="btn btn-primary" data-i18n="saveProvider">Save Provider</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 data-i18n="configuredProviders">Configured Providers</h2>
+            <span class="muted" id="providerCount">0</span>
+          </div>
+          <div id="providersList" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- KEYS & SETTINGS -->
+      <section class="panel" id="panel-settings">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="gatewayKeysTitle">Gateway Client Keys</h2>
+            </div>
+            <form id="keyForm" class="inline-form">
+              <input id="keyLabel" type="text" placeholder="Claude Code / CLI" />
+              <button type="submit" class="btn btn-primary" data-i18n="createKey">Create Key</button>
+            </form>
+            <div id="newKeyBanner" class="secret-banner hidden"></div>
+            <div id="keysList" class="table-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 data-i18n="routingPolicyTitle">Routing &amp; Circuit Policy</h2>
+            </div>
+            <form id="settingsForm" class="stack">
+              <label class="field">
+                <span data-i18n="defaultStrategyLabel">Default Strategy</span>
+                <select id="setDefaultStrategy">
+                  <option value="auto:fallback">auto:fallback</option>
+                  <option value="auto:latency">auto:latency</option>
+                  <option value="auto:round-robin">auto:round-robin</option>
+                  <option value="auto:cost">auto:cost</option>
+                  <option value="auto:quality">auto:quality</option>
+                </select>
+              </label>
+              <div class="field-row">
+                <label class="field">
+                  <span data-i18n="circuitThreshold">Circuit Failure Threshold</span>
+                  <input id="setCircuitThreshold" type="number" min="1" max="20" />
+                </label>
+                <label class="field">
+                  <span data-i18n="circuitCooldown">Circuit Cooldown (ms)</span>
+                  <input id="setCircuitCooldown" type="number" min="1000" max="600000" step="1000" />
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span data-i18n="fusionFanout">Fusion Panel Size</span>
+                  <input id="setFusionFanout" type="number" min="2" max="5" />
+                </label>
+                <label class="field">
+                  <span data-i18n="fusionJudge">Fusion Judge Route</span>
+                  <input id="setFusionJudge" type="text" />
+                </label>
+              </div>
+              <label class="check-row">
+                <input id="setFusionEnabled" type="checkbox" />
+                <span data-i18n="enableFusion">Enable Fusion mode (model: "fusion")</span>
+              </label>
+              <label class="check-row">
+                <input id="setRequireAuth" type="checkbox" />
+                <span data-i18n="requireAuth">Require gateway API key for /v1/* and /api/chat</span>
+              </label>
+              <div class="actions-row">
+                <button type="submit" class="btn btn-primary" data-i18n="saveSettings">Save Policy</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section class="panel" id="panel-logs">
+        <div class="card">
+          <div class="card-header">
+            <h2 data-i18n="logsTitle">Request Logs (Metadata Only)</h2>
+            <div class="filter-group">
+              <select id="logFilter">
+                <option value="" data-i18n="filterAll">All</option>
+                <option value="ok" data-i18n="filterOk">Success</option>
+                <option value="error" data-i18n="filterErrors">Errors</option>
+              </select>
+            </div>
+          </div>
+          <p class="muted small" data-i18n="privacyNote">Prompts, completions, and upstream API keys are never written to SQLite logs.</p>
+          <div id="logsList" class="table-wrap"></div>
+        </div>
+      </section>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
