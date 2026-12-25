@@ -1,5 +1,5 @@
 import { generateId } from '../crypto.js';
-import { normalizeMessages, normalizeUsage } from '../ir.js';
+import { normalizeMessages, normalizeTools, normalizeUsage, parseToolArguments } from '../ir.js';
 import { fetchWithTimeout, parseNdjsonStream, promptTextOf, throwUpstreamError } from './shared.js';
 
 /**
@@ -11,6 +11,7 @@ export function parseOllamaRequest(body) {
   return {
     model,
     messages,
+    tools: normalizeTools(body?.tools),
     temperature: Number.isFinite(body?.options?.temperature) ? body.options.temperature : undefined,
     topP: Number.isFinite(body?.options?.top_p) ? body.options.top_p : undefined,
     maxTokens: Number.isFinite(body?.options?.num_predict) ? body.options.num_predict : undefined,
@@ -23,13 +24,20 @@ export function parseOllamaRequest(body) {
  * Formats a CanonicalResponse as an Ollama `/api/chat` response object.
  */
 export function formatOllamaResponse(canonical) {
+  const hasTools = Array.isArray(canonical.toolCalls) && canonical.toolCalls.length > 0;
+  const message = {
+    role: 'assistant',
+    content: canonical.content,
+  };
+  if (hasTools) {
+    message.tool_calls = canonical.toolCalls.map((tc) => ({
+      function: { name: tc.name, arguments: tc.arguments ?? {} },
+    }));
+  }
   return {
     model: canonical.model,
     created_at: new Date().toISOString(),
-    message: {
-      role: 'assistant',
-      content: canonical.content,
-    },
+    message,
     done: true,
     done_reason: canonical.finishReason === 'length' ? 'length' : 'stop',
     prompt_eval_count: canonical.usage.inputTokens,
@@ -51,12 +59,23 @@ function buildUpstreamBody(request, model, stream) {
   if (request.temperature !== undefined) options.temperature = request.temperature;
   if (request.topP !== undefined) options.top_p = request.topP;
   if (request.maxTokens !== undefined) options.num_predict = request.maxTokens;
-  return {
+  const payload = {
     model,
     messages: request.messages.map((m) => ({ role: m.role, content: m.content })),
     stream,
     ...(Object.keys(options).length ? { options } : {}),
   };
+  if (Array.isArray(request.tools) && request.tools.length > 0) {
+    payload.tools = request.tools.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description || '',
+        parameters: t.parameters || { type: 'object', properties: {} },
+      },
+    }));
+  }
+  return payload;
 }
 
 /**
@@ -78,6 +97,15 @@ export async function callOllama(provider, model, request) {
 
   const data = await res.json();
   const content = data?.message?.content ?? '';
+  const rawCalls = data?.message?.tool_calls;
+  const toolCalls =
+    Array.isArray(rawCalls) && rawCalls.length > 0
+      ? rawCalls.map((tc, idx) => ({
+          id: tc.id || generateId(`call_${idx + 1}`),
+          name: tc.function?.name || '',
+          arguments: parseToolArguments(tc.function?.arguments),
+        }))
+      : undefined;
   const usage = normalizeUsage(
     {
       inputTokens: data?.prompt_eval_count,
@@ -91,7 +119,8 @@ export async function callOllama(provider, model, request) {
     model: data?.model || model,
     provider: provider.name,
     content,
-    finishReason: data?.done_reason === 'length' ? 'length' : 'stop',
+    ...(toolCalls ? { toolCalls } : {}),
+    finishReason: toolCalls ? 'tool_calls' : data?.done_reason === 'length' ? 'length' : 'stop',
     usage,
   };
 }
