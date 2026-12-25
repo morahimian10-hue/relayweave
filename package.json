@@ -1,9 +1,28 @@
 {
   "name": "relayweave",
-  "version": "0.1.0",
-  "description": "Zero-dependency, local-first multi-provider LLM routing gateway with AES-256-GCM vault, circuit breakers, protocol translation, and response fusion.",
+  "version": "0.2.0",
+  "description": "Zero-dependency, local-first multi-provider LLM routing gateway with AES-256-GCM vault, circuit breakers, cross-protocol tool-calling, and response fusion.",
   "type": "module",
   "license": "MIT",
+  "author": "morahimian10-hue",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/morahimian10-hue/relayweave.git"
+  },
+  "homepage": "https://github.com/morahimian10-hue/relayweave#readme",
+  "bugs": {
+    "url": "https://github.com/morahimian10-hue/relayweave/issues"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "README.fa.md",
+    "LICENSE"
+  ],
   "engines": {
     "node": ">=22.5.0"
   },

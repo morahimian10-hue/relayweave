@@ -12,7 +12,7 @@ RelayWeave solves this locally with **zero third-party runtime dependencies**:
 
 - **Zero Supply-Chain Bloat:** Runs purely on Node.js 22+ built-ins (`node:http`, `node:crypto`, `node:sqlite`, native `fetch`, and `node:test`).
 - **Encrypted Credential Vault:** Provider keys are encrypted at rest with **AES-256-GCM** (random 12-byte IV, authenticated tag, versioned envelope) in SQLite. Client gateway keys (`rw-...`) are stored strictly as SHA-256 hashes and verified in constant time.
-- **Cross-Protocol Translation:** Call OpenAI `/v1/chat/completions`, Anthropic `/v1/messages`, or Ollama `/api/chat` (streaming SSE/NDJSON or non-streaming) and route transparently to any configured adapter (`openai-compatible`, `anthropic`, `gemini`, `ollama`, or `mock`).
+- **Cross-Protocol Translation & Tool-Calling:** Call OpenAI `/v1/chat/completions`, Anthropic `/v1/messages`, or Ollama `/api/chat` (streaming SSE/NDJSON or non-streaming) and route transparently to any configured adapter (`openai-compatible`, `anthropic`, `gemini`, `ollama`, or `mock`) — including normalized `tools`, `tool_choice`, `tool_calls`/`tool_use`, and `tool_result` loops.
 - **Adaptive Routing (5 Strategies):** `auto:fallback`, `auto:latency` (EWMA), `auto:round-robin` (weighted), `auto:cost`, and `auto:quality` — plus explicit `provider-id/model` pinning.
 - **Circuit Breakers & Failover:** Automatic `CLOSED -> OPEN -> HALF_OPEN` state machine with `Retry-After` respect on `429` responses and pre-stream failover so partial streams are never corrupted.
 - **Concurrent Response Fusion (`model: "fusion"`):** Dispatches a prompt to top-N healthy routes in parallel and optionally synthesizes a unified answer with a judge route (gracefully falling back to the best candidate if synthesis fails).
@@ -103,10 +103,35 @@ The test suite uses Node's built-in `node:test` runner and covers AES-256-GCM va
 docker compose up --build
 ```
 
+### Using with Local Ollama (Zero API Keys)
+
+```bash
+# Register your local Ollama instance
+node bin/relayweave.js provider add \
+  --name "Ollama Local" \
+  --adapter ollama \
+  --base-url "http://127.0.0.1:11434" \
+  --models "llama3.2,qwen2.5-coder"
+```
+
+### Tool-Calling Loop Example
+
+```bash
+node examples/client-tools.mjs
+```
+
+### Publishing to npm (Optional)
+
+`package.json` includes `files`, `exports`, `repository`, and `bin` metadata. To inspect the tarball before publishing with your own npm account:
+
+```bash
+npm pack --dry-run
+```
+
 ## Honest Scope & Limitations
 
 - `RelayWeave` is a local routing gateway; it **does not** provide free model tokens or bypass provider quotas/terms of service. You bring your own API keys or local models (such as Ollama or LM Studio).
-- Tool-calling / function-calling schemas, vision/binary payloads, and audio/video endpoints are outside the v0.1.0 scope; the canonical IR focuses on text chat, streaming, protocol translation, and reliability.
+- Streaming tool-call delta assembly, vision/binary payloads, and audio/video endpoints are outside the v0.2.0 scope; the canonical IR currently handles text chat, streaming, non-streaming cross-protocol tool-calling, and reliability.
 - `node:sqlite` is currently marked experimental in Node.js 22.
 
 ## Contributing & License

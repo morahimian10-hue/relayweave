@@ -6,7 +6,7 @@
 
 - **بدون نیاز به `npm install`:** تمام بخش‌ها فقط با ماژول‌های داخلی Node.js 22 (`node:http`، `node:crypto`، `node:sqlite` و `fetch`) پیاده‌سازی شده‌اند.
 - **گاوصندوق رمزنگاری‌شده (AES-256-GCM):** کلیدهای API ارائه‌دهندگان با رمزنگاری احرازهویت‌شده در SQLite ذخیره می‌شوند و کلیدهای دسترسی درگاه (`rw-...`) فقط به‌صورت هش SHA-256 نگهداری می‌شوند.
-- **سازگاری با چند پروتکل:** ارائهٔ اندپوینت‌های سازگار با **OpenAI** (`POST /v1/chat/completions`)، **Anthropic Messages** (`POST /v1/messages`) و **Ollama** (`POST /api/chat`) با پشتیبانی از استریم (SSE/NDJSON) و تبدیل پروتکل دوطرفه.
+- **سازگاری با چند پروتکل و Tool-Calling:** ارائهٔ اندپوینت‌های سازگار با **OpenAI** (`POST /v1/chat/completions`)، **Anthropic Messages** (`POST /v1/messages`) و **Ollama** (`POST /api/chat`) با پشتیبانی از استریم (SSE/NDJSON)، تبدیل پروتکل دوطرفه و ترجمهٔ ابزارها (`tools`، `tool_choice`، `tool_calls`/`tool_use` و `tool_result`).
 - **۵ استراتژی مسیریابی:** `auto:fallback`، `auto:latency` (بر اساس میانگین متحرک نمایی EWMA)، `auto:round-robin` (وزن‌دار)، `auto:cost` و `auto:quality`.
 - **مدارشکن (Circuit Breaker) و Failover:** عبور خودکار از خطاهای `429` (با رعایت هدر `Retry-After`) و `5xx` پیش از شروع استریم.
 - **حالت ترکیبی (Fusion):** ارسال همزمان درخواست به چند مدل سالم و ترکیب پاسخ نهایی توسط یک مدل داور (`model: "fusion"`).
