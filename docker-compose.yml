@@ -1,0 +1,17 @@
+services:
+  relayweave:
+    build: .
+    container_name: relayweave
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      RELAYWEAVE_HOST: "0.0.0.0"
+      RELAYWEAVE_PORT: "8787"
+      RELAYWEAVE_DATA_DIR: "/data"
+      # Set RELAYWEAVE_MASTER_KEY and RELAYWEAVE_ADMIN_TOKEN for production deployments
+    volumes:
+      - relayweave-data:/data
+    restart: unless-stopped
+
+volumes:
+  relayweave-data:
