@@ -81,7 +81,7 @@ async function startServer({ dataDir, host, port, seedDemo = false }) {
 
   const addr = server.address();
   const actualUrl = `http://${host}:${addr.port}`;
-  console.log(`\nRelayWeave v0.1.0 listening at ${actualUrl}`);
+  console.log(`\nRelayWeave v0.2.0 listening at ${actualUrl}`);
   console.log(`  Dashboard:       ${actualUrl}/`);
   console.log(`  OpenAI endpoint: ${actualUrl}/v1/chat/completions`);
   console.log(`  Anthropic API:   ${actualUrl}/v1/messages`);

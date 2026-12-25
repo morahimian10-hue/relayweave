@@ -4,7 +4,16 @@
  * CanonicalRequest:
  *   {
  *     model: string,
- *     messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool', content: string }>,
+ *     messages: Array<{
+ *       role: 'system' | 'user' | 'assistant' | 'tool',
+ *       content: string,
+ *       toolCalls?: Array<{ id: string, name: string, arguments: object }>,
+ *       toolCallId?: string,
+ *       name?: string,
+ *       isError?: boolean,
+ *     }>,
+ *     tools?: Array<{ name: string, description: string, parameters: object }>,
+ *     toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool', name: string },
  *     temperature?: number,
  *     topP?: number,
  *     maxTokens?: number,
@@ -20,6 +29,7 @@
  *     model: string,
  *     provider: string,
  *     content: string,
+ *     toolCalls?: Array<{ id: string, name: string, arguments: object }>,
  *     finishReason: 'stop' | 'length' | 'error' | 'tool_calls',
  *     usage: { inputTokens: number, outputTokens: number, totalTokens: number }
  *   }
@@ -84,7 +94,26 @@ export function parseRetryAfterMs(headerValue) {
 }
 
 /**
- * Validates and normalizes an incoming canonical message list.
+ * Safely parses JSON tool arguments into an object (returning {} when empty/invalid).
+ */
+export function parseToolArguments(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/**
+ * Validates and normalizes an incoming canonical message list, preserving
+ * optional tool call metadata (`toolCalls`, `toolCallId`, `name`, `isError`).
  */
 export function normalizeMessages(messages, systemText = '') {
   const out = [];
@@ -103,7 +132,18 @@ export function normalizeMessages(messages, systemText = '') {
     }
     const role = ['system', 'user', 'assistant', 'tool'].includes(msg.role) ? msg.role : 'user';
     const content = extractTextContent(msg.content);
-    out.push({ role, content });
+    const normalized = { role, content };
+    if (Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0) {
+      normalized.toolCalls = msg.toolCalls.map((tc, idx) => ({
+        id: String(tc.id || `call_${idx + 1}`),
+        name: String(tc.name || ''),
+        arguments: parseToolArguments(tc.arguments),
+      }));
+    }
+    if (msg.toolCallId) normalized.toolCallId = String(msg.toolCallId);
+    if (msg.name) normalized.name = String(msg.name);
+    if (msg.isError === true) normalized.isError = true;
+    out.push(normalized);
   }
   if (out.length === 0) {
     throw new RelayError('At least one message is required.', {
@@ -112,6 +152,62 @@ export function normalizeMessages(messages, systemText = '') {
     });
   }
   return out;
+}
+
+/**
+ * Normalizes tool definitions from OpenAI, Anthropic, or canonical format.
+ */
+export function normalizeTools(rawTools) {
+  if (!Array.isArray(rawTools) || rawTools.length === 0) return undefined;
+  const tools = [];
+  for (const item of rawTools) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.type === 'function' && item.function && typeof item.function === 'object') {
+      if (!item.function.name) continue;
+      tools.push({
+        name: String(item.function.name),
+        description: String(item.function.description || ''),
+        parameters:
+          item.function.parameters && typeof item.function.parameters === 'object'
+            ? item.function.parameters
+            : { type: 'object', properties: {} },
+      });
+    } else if (item.name) {
+      tools.push({
+        name: String(item.name),
+        description: String(item.description || ''),
+        parameters:
+          item.input_schema && typeof item.input_schema === 'object'
+            ? item.input_schema
+            : item.parameters && typeof item.parameters === 'object'
+              ? item.parameters
+              : { type: 'object', properties: {} },
+      });
+    }
+  }
+  return tools.length > 0 ? tools : undefined;
+}
+
+/**
+ * Normalizes `tool_choice` across OpenAI and Anthropic request styles.
+ */
+export function normalizeToolChoice(raw) {
+  if (!raw) return undefined;
+  if (typeof raw === 'string') {
+    if (raw === 'auto' || raw === 'none' || raw === 'required') return raw;
+    if (raw === 'any') return 'required';
+    return undefined;
+  }
+  if (typeof raw === 'object') {
+    if (raw.type === 'auto') return 'auto';
+    if (raw.type === 'none') return 'none';
+    if (raw.type === 'any' || raw.type === 'required') return 'required';
+    if (raw.type === 'tool' && raw.name) return { type: 'tool', name: String(raw.name) };
+    if (raw.type === 'function' && raw.function?.name) {
+      return { type: 'tool', name: String(raw.function.name) };
+    }
+  }
+  return undefined;
 }
 
 /**

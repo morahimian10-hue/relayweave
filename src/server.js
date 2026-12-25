@@ -20,6 +20,14 @@ import { PROVIDER_PRESETS, ROUTING_STRATEGIES } from './presets.js';
 import { RelayRouter } from './router.js';
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), 'public');
+const PACKAGE_VERSION = (() => {
+  try {
+    const pkgPath = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    return JSON.parse(readFileSync(pkgPath, 'utf8')).version || '0.2.0';
+  } catch {
+    return '0.2.0';
+  }
+})();
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -251,7 +259,7 @@ export function createRelayServer(store, { router = null, adminToken = null, all
         return sendJson(res, 200, {
           status: 'ok',
           service: 'relayweave',
-          version: '0.1.0',
+          version: PACKAGE_VERSION,
           enabledProviders: providers.length,
           uptimeSec: Math.round(process.uptime()),
         });
