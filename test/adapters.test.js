@@ -77,4 +77,62 @@ describe('protocol adapters translation', () => {
     assert.equal(res.message.content, 'pong');
     assert.equal(res.eval_count, 1);
   });
+
+  it('normalizes tool definitions, tool_choice, tool_calls, and tool_result across OpenAI and Anthropic', () => {
+    const oaiReq = parseOpenAIRequest({
+      model: 'auto',
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'lookup_price',
+            description: 'Fetch price',
+            parameters: { type: 'object', properties: { sku: { type: 'string' } }, required: ['sku'] },
+          },
+        },
+      ],
+      tool_choice: { type: 'function', function: { name: 'lookup_price' } },
+      messages: [
+        { role: 'user', content: 'Price of A1?' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'lookup_price', arguments: '{"sku":"A1"}' } }],
+        },
+        { role: 'tool', tool_call_id: 'c1', content: '{"price":42}' },
+      ],
+    });
+    assert.equal(oaiReq.tools[0].name, 'lookup_price');
+    assert.deepEqual(oaiReq.toolChoice, { type: 'tool', name: 'lookup_price' });
+    assert.deepEqual(oaiReq.messages[1].toolCalls[0].arguments, { sku: 'A1' });
+    assert.equal(oaiReq.messages[2].toolCallId, 'c1');
+
+    const anthOut = formatAnthropicResponse({
+      id: 'req_t1',
+      model: 'claude-3-5-sonnet-latest',
+      provider: 'Test',
+      content: '',
+      toolCalls: [{ id: 'c1', name: 'lookup_price', arguments: { sku: 'A1' } }],
+      finishReason: 'tool_calls',
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    });
+    assert.equal(anthOut.stop_reason, 'tool_use');
+    assert.equal(anthOut.content[0].type, 'tool_use');
+    assert.deepEqual(anthOut.content[0].input, { sku: 'A1' });
+
+    const anthIn = parseAnthropicRequest({
+      model: 'auto',
+      tools: [{ name: 'lookup_price', description: 'Fetch', input_schema: { type: 'object', properties: {} } }],
+      tool_choice: { type: 'any' },
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: [{ type: 'tool_use', id: 'tu_1', name: 'lookup_price', input: { sku: 'B2' } }] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: '99', is_error: false }] },
+      ],
+    });
+    assert.equal(anthIn.toolChoice, 'required');
+    assert.equal(anthIn.messages[1].toolCalls[0].name, 'lookup_price');
+    assert.equal(anthIn.messages[2].role, 'tool');
+    assert.equal(anthIn.messages[2].toolCallId, 'tu_1');
+  });
 });

@@ -224,6 +224,55 @@ describe('RelayWeave HTTP integration tests', () => {
       // Static path traversal is blocked
       const trav = await fetch(`${baseUrl}/..%2fpackage.json`);
       assert.equal(trav.status, 404);
+
+      // End-to-end tool-calling loop against mock provider (Turn 1 -> tool_calls, Turn 2 -> final text)
+      store.createProvider({
+        id: 'up-tools-mock',
+        name: 'Tools Mock',
+        adapter: 'mock',
+        models: ['mock-tools'],
+        priority: 1,
+        mockBehavior: 'ok-fast',
+      });
+      const toolsSpec = [
+        {
+          type: 'function',
+          function: {
+            name: 'get_weather',
+            description: 'Get weather',
+            parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+          },
+        },
+      ];
+      const t1 = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key.apiKey}` },
+        body: JSON.stringify({
+          model: 'up-tools-mock/mock-tools',
+          tools: toolsSpec,
+          messages: [{ role: 'user', content: 'Weather in Tehran?' }],
+        }),
+      });
+      assert.equal(t1.status, 200);
+      const t1Json = await t1.json();
+      assert.equal(t1Json.choices[0].finish_reason, 'tool_calls');
+      assert.equal(t1Json.choices[0].message.tool_calls[0].function.name, 'get_weather');
+
+      const t2 = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key.apiKey}` },
+        body: JSON.stringify({
+          model: 'up-tools-mock/mock-tools',
+          tools: toolsSpec,
+          messages: [
+            { role: 'user', content: 'Weather in Tehran?' },
+            t1Json.choices[0].message,
+            { role: 'tool', tool_call_id: t1Json.choices[0].message.tool_calls[0].id, content: '{"tempC":21}' },
+          ],
+        }),
+      });
+      assert.equal(t2.status, 200);
+      assert.equal((await t2.json()).choices[0].finish_reason, 'stop');
     } finally {
       await closeServer(server);
       await closeServer(upstream);
